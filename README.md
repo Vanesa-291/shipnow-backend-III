@@ -34,8 +34,9 @@ ShipNow es un proyecto desarrollado desde cero durante el curso. Esta primera ve
 
 - **Crear, listar y consultar productos**, con el estado asignado según el stock.
 - **Crear, listar y consultar usuarios**, con roles `ADMIN` y `USER` y sin emails repetidos.
-- **Validar la configuración** al iniciar: si falta una variable crítica, la aplicación no arranca.
-- **Responder los errores de sus rutas** con un formato único y el código HTTP que corresponde.
+- **Validar la configuración** al iniciar: si falta una variable crítica o tiene un valor inválido, la aplicación no arranca y explica el motivo en una sola línea.
+- **Responder los errores** de sus rutas, y también las rutas que no existen, con un formato único y el código HTTP que corresponde.
+- **Evitar valores sueltos** con constantes congeladas para roles, estados de producto, entornos y códigos HTTP.
 
 Todavía no incluye autenticación.
 
@@ -86,14 +87,20 @@ Los signos `<` y `>` indican qué reemplazar: no se escriben.
 
 | Variable | Descripción |
 |---|---|
-| `PORT` | Puerto en el que corre el servidor |
-| `NODE_ENV` | Entorno de ejecución (`development` o `production`) |
+| `PORT` | Puerto en el que corre el servidor: un número entero entre 1 y 65535 |
+| `NODE_ENV` | Entorno de ejecución: `development`, `production` o `test` |
 | `MONGODB_URI` | Cadena de conexión a MongoDB Atlas |
 
-Las tres son obligatorias. Si falta alguna, se muestra un error como este:
+Las tres son obligatorias y se validan al arrancar. Si falta alguna, la aplicación no inicia y muestra un error como este:
 
 ```
-Error: Faltan variables de entorno: MONGODB_URI. Revisá tu archivo .env (podés guiarte con .env.example).
+No se pudo iniciar la aplicación: Faltan variables de entorno: MONGODB_URI. Revisá tu archivo .env (podés guiarte con .env.example).
+```
+
+Lo mismo pasa si `PORT` o `NODE_ENV` tienen un valor que no sirve (por ejemplo `PORT=ocho mil` o `NODE_ENV=pepito`):
+
+```
+No se pudo iniciar la aplicación: Variables de entorno con valores inválidos: PORT debe ser un número entero entre 1 y 65535 (recibido: "ocho mil"). Revisá tu archivo .env.
 ```
 
 El archivo `.env` está excluido en `.gitignore` y nunca se sube al repositorio.
@@ -126,7 +133,7 @@ shipnow-backend-III/
 │   │   ├── index.js               # punto de entrada de la configuración
 │   │   └── db.js                  # conexión a MongoDB
 │   ├── constants/
-│   │   └── index.js               # roles de usuario y estados de producto
+│   │   └── index.js               # roles, estados de producto, entornos y códigos HTTP
 │   ├── routes/
 │   │   ├── product.routes.js
 │   │   └── user.routes.js
@@ -143,9 +150,11 @@ shipnow-backend-III/
 │   │   ├── product.model.js
 │   │   └── user.model.js
 │   ├── middlewares/
+│   │   ├── notFoundHandler.js     # respuesta para rutas que no existen
 │   │   └── errorHandler.js        # respuestas de error
 │   ├── utils/
-│   │   ├── appError.js            # error con código HTTP
+│   │   ├── appError.js            # error con código HTTP (lo usa el Service)
+│   │   ├── duplicateEmailError.js # email repetido (lo lanza el Repository, sin HTTP)
 │   │   └── constants.js           # reexporta las constantes
 │   ├── app.js                     # configuración de Express
 │   └── server.js                  # conecta la base y levanta el servidor
@@ -168,17 +177,17 @@ Route → Controller → Service → Repository → Model (Mongoose)
 |---|---|
 | **Route** | Conecta cada path con un método del Controller |
 | **Controller** | Única puerta de entrada HTTP: recibe el pedido y responde. No conoce la base de datos |
-| **Service** | Lógica de negocio: validaciones y reglas |
-| **Repository** | Acceso a los datos: consultas, campos devueltos y orden |
+| **Service** | Lógica de negocio: validaciones, reglas y códigos HTTP de error |
+| **Repository** | Acceso a los datos: consultas, campos devueltos y orden. No conoce HTTP |
 | **Model** | Esquema de cada entidad |
 
 ### ¿Por qué separé Service y Repository?
 
-El **Repository** es la capa que consulta y guarda en la base de datos. Define qué campos se devuelven, en qué orden y cómo se busca. También resuelve detalles propios de MongoDB, como un id con formato inválido o un email duplicado.
+El **Repository** es la capa que consulta y guarda en la base de datos. Define qué campos se devuelven, en qué orden y cómo se busca. También resuelve detalles propios de MongoDB, como un id con formato inválido o un email duplicado. Pero solo avisa lo que pasó: cuando MongoDB rechaza un email repetido, lanza un `DuplicateEmailError` y nada más, porque un código HTTP no es asunto de la capa de datos.
 
-El **Service** toma las decisiones del negocio: valida los datos, define el estado de un producto según su stock, muestra en el listado solo los productos disponibles y evita usuarios repetidos.
+El **Service** toma las decisiones del negocio: valida los datos, define el estado de un producto según su stock, muestra en el listado solo los productos disponibles y evita usuarios repetidos. Además traduce los avisos del Repository: el `DuplicateEmailError` se convierte en un `409` recién acá.
 
-Así, si cambia una regla, modifico el Service, y si cambia la forma de guardar o consultar, modifico el Repository. El Controller solo recibe el pedido, llama al Service y responde con el código que corresponde.
+Así, si cambia una regla, modifico el Service, y si cambia la forma de guardar o consultar, modifico el Repository. Y si algún día el Repository se usa fuera de una API, el `409` no viaja con él. El Controller solo recibe el pedido, llama al Service y responde con el código que corresponde.
 
 ---
 
@@ -194,6 +203,15 @@ Base: `http://localhost:8080`
 | GET | `/api/users` | Lista los usuarios | 200 | 500 |
 | GET | `/api/users/:id` | Busca un usuario | 200 | 404, 500 |
 | POST | `/api/users` | Crea un usuario | 201 | 400, 409, 500 |
+
+Cualquier otra ruta responde `404` con el mismo formato de error:
+
+```json
+{
+  "status": "error",
+  "message": "Ruta no encontrada: GET /api/nada"
+}
+```
 
 ---
 
@@ -278,7 +296,10 @@ Con Thunder Client o cualquier cliente HTTP:
 | 6 | Crear un usuario | `201` |
 | 7 | Repetir el mismo email | `409` |
 | 8 | Listar usuarios | `200` |
-| 9 | Iniciar sin `MONGODB_URI` | La app no arranca y explica el motivo |
+| 9 | Iniciar sin `MONGODB_URI` | La app no arranca y explica el motivo en una línea |
+| 10 | Iniciar con `PORT=ocho mil` | La app no arranca y explica que el puerto debe ser un número |
+| 11 | Iniciar con `NODE_ENV=pepito` | La app no arranca y lista los valores permitidos |
+| 12 | Pedir una ruta que no existe, por ejemplo `GET /api/nada` | `404` con `{ "status": "error", "message": ... }` |
 
 ---
 
