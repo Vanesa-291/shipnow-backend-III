@@ -1,6 +1,6 @@
 import { isValidObjectId } from 'mongoose';
 import { UserModel } from '../models/user.model.js';
-import { AppError } from '../utils/appError.js';
+import { DuplicateEmailError } from '../utils/duplicateEmailError.js';
 
 // Campos que se devuelven en las consultas
 const DEFAULT_FIELDS = 'name email role createdAt';
@@ -29,9 +29,10 @@ export const UserRepository = {
       const user = await UserModel.create(data);
       return user.toObject();
     } catch (error) {
-      // Cubre dos registros con el mismo email al mismo tiempo
+      // Cubre dos registros con el mismo email al mismo tiempo.
+      // El Repository solo avisa lo que pasó; el Service decide qué código HTTP corresponde.
       if (error.code === DUPLICATE_KEY_CODE) {
-        throw new AppError('Ya existe un usuario con ese email', 409);
+        throw new DuplicateEmailError();
       }
       throw error;
     }
