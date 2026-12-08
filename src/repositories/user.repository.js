@@ -37,4 +37,27 @@ export const UserRepository = {
       throw error;
     }
   },
+
+  // Inserta varios usuarios juntos (lo usa la carga de datos de prueba)
+  async createMany(users) {
+    try {
+      const created = await UserModel.insertMany(users);
+      return { count: created.length, collection: UserModel.collection.name };
+    } catch (error) {
+      if (error.code === DUPLICATE_KEY_CODE) {
+        throw new DuplicateEmailError();
+      }
+      throw error;
+    }
+  },
+
+  // Ids de hasta `size` usuarios al azar que tengan ese rol
+  async getRandomIdsByRole(role, size) {
+    const users = await UserModel.aggregate([
+      { $match: { role } },
+      { $sample: { size } },
+      { $project: { _id: 1 } },
+    ]);
+    return users.map((user) => user._id);
+  },
 };
