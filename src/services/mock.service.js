@@ -6,6 +6,7 @@ import { AppError } from '../utils/appError.js';
 import { DuplicateEmailError } from '../utils/duplicateEmailError.js';
 import {
   DELIVERABLE_ORDER_STATUSES,
+  SEEDED_ORDER_STATUSES,
   buildUsers,
   buildOrders,
   buildDeliveries,
@@ -62,13 +63,14 @@ function missingDataError(missing, entity) {
   );
 }
 
-// Los pedidos necesitan usuarios que ya estén guardados
+// Los pedidos necesitan usuarios que ya estén guardados.
+// Se guardan PENDING o CANCELLED: los demás estados exigen una entrega.
 async function seedOrders(qty) {
   const userIds = await UserRepository.getRandomIdsByRole(USER_ROLES.USER, qty);
   if (userIds.length === 0) {
     throw missingDataError(`usuarios con rol ${USER_ROLES.USER}`, MOCK_ENTITIES.USERS);
   }
-  return OrderRepository.createMany(buildOrders(qty, userIds));
+  return OrderRepository.createMany(buildOrders(qty, userIds, SEEDED_ORDER_STATUSES));
 }
 
 // Las entregas necesitan pedidos sin entrega y repartidores que ya estén guardados

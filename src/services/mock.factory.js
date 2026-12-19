@@ -18,6 +18,10 @@ const DELIVERY_STATUS_BY_ORDER_STATUS = Object.freeze({
 // Estados de pedido que pueden tener una entrega
 export const DELIVERABLE_ORDER_STATUSES = Object.keys(DELIVERY_STATUS_BY_ORDER_STATUS);
 
+// Estados con los que se guardan los pedidos de prueba. Un pedido en tránsito o entregado
+// necesita su entrega, así que quedan afuera: acá van solo los que pueden existir sin ella.
+export const SEEDED_ORDER_STATUSES = Object.freeze([ORDER_STATUS.PENDING, ORDER_STATUS.CANCELLED]);
+
 // Id con formato de ObjectId de MongoDB (24 caracteres hexadecimales)
 export function newId() {
   return crypto.randomBytes(12).toString('hex');
