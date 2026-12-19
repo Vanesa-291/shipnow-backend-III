@@ -1,9 +1,18 @@
 import { UserRepository } from '../repositories/user.repository.js';
 import { OrderRepository } from '../repositories/order.repository.js';
 import { DeliveryRepository } from '../repositories/delivery.repository.js';
-import { MOCK_ENTITIES, MOCK_LIMITS, USER_ROLES, HTTP_STATUS } from '../constants/index.js';
-import { AppError } from '../utils/appError.js';
-import { DuplicateEmailError } from '../utils/duplicateEmailError.js';
+import { MOCK_ENTITIES, MOCK_LIMITS, USER_ROLES } from '../constants/index.js';
+import { AppError } from '../errors/appError.js';
+import {
+  InvalidQuantityError,
+  NegativeQuantityError,
+  QuantityOutOfRangeError,
+  InvalidMockEntityError,
+  MockDataMissingError,
+  MockEmailCollisionError,
+  MockSeedFailedError,
+} from '../errors/domainErrors.js';
+import { DuplicateEmailError } from '../errors/duplicateEmailError.js';
 import {
   DELIVERABLE_ORDER_STATUSES,
   SEEDED_ORDER_STATUSES,
@@ -17,13 +26,13 @@ import {
 function parseQty(value) {
   if (value === undefined) return MOCK_LIMITS.DEFAULT_QTY;
 
+  // Si qty viene repetido en la URL, llega como lista y no sirve
+  if (typeof value !== 'string') throw new InvalidQuantityError();
+
   const qty = Number(value);
-  if (typeof value !== 'string' || !/^\d+$/.test(value) || qty < 1 || qty > MOCK_LIMITS.MAX_QTY) {
-    throw new AppError(
-      `qty debe ser un número entero entre 1 y ${MOCK_LIMITS.MAX_QTY}`,
-      HTTP_STATUS.BAD_REQUEST
-    );
-  }
+  if (value.trim() !== '' && qty < 0) throw new NegativeQuantityError();
+  if (!/^\d+$/.test(value)) throw new InvalidQuantityError();
+  if (qty < 1 || qty > MOCK_LIMITS.MAX_QTY) throw new QuantityOutOfRangeError();
   return qty;
 }
 
@@ -37,12 +46,7 @@ async function insertUsers(users) {
     return await UserRepository.createMany(users);
   } catch (error) {
     // Es muy raro, pero un email generado podría coincidir con uno ya guardado
-    if (error instanceof DuplicateEmailError) {
-      throw new AppError(
-        'Un email generado ya existe en la base, probá de nuevo',
-        HTTP_STATUS.CONFLICT
-      );
-    }
+    if (error instanceof DuplicateEmailError) throw new MockEmailCollisionError();
     throw error;
   }
 }
@@ -55,20 +59,12 @@ async function seedCouriers(qty) {
   return insertUsers(buildUsers(qty, USER_ROLES.COURIER));
 }
 
-// Error para cuando faltan datos guardados que hacen falta para crear otros
-function missingDataError(missing, entity) {
-  return new AppError(
-    `No hay ${missing}. Primero cargalos con POST /api/mocks/seed?entity=${entity}`,
-    HTTP_STATUS.CONFLICT
-  );
-}
-
 // Los pedidos necesitan usuarios que ya estén guardados.
 // Se guardan PENDING o CANCELLED: los demás estados exigen una entrega.
 async function seedOrders(qty) {
   const userIds = await UserRepository.getRandomIdsByRole(USER_ROLES.USER, qty);
   if (userIds.length === 0) {
-    throw missingDataError(`usuarios con rol ${USER_ROLES.USER}`, MOCK_ENTITIES.USERS);
+    throw new MockDataMissingError(`usuarios con rol ${USER_ROLES.USER}`, MOCK_ENTITIES.USERS);
   }
   return OrderRepository.createMany(buildOrders(qty, userIds, SEEDED_ORDER_STATUSES));
 }
@@ -77,7 +73,8 @@ async function seedOrders(qty) {
 async function seedDeliveries(qty) {
   const courierIds = await UserRepository.getRandomIdsByRole(USER_ROLES.COURIER, qty);
   if (courierIds.length === 0) {
-    throw missingDataError(`usuarios con rol ${USER_ROLES.COURIER}`, MOCK_ENTITIES.COURIERS);
+    const missing = `usuarios con rol ${USER_ROLES.COURIER}`;
+    throw new MockDataMissingError(missing, MOCK_ENTITIES.COURIERS);
   }
 
   const orderIdsWithDelivery = await DeliveryRepository.getOrderIds();
@@ -87,7 +84,7 @@ async function seedDeliveries(qty) {
     qty
   );
   if (orders.length === 0) {
-    throw missingDataError('pedidos sin entrega', MOCK_ENTITIES.ORDERS);
+    throw new MockDataMissingError('pedidos sin entrega', MOCK_ENTITIES.ORDERS);
   }
   return DeliveryRepository.createMany(buildDeliveries(orders, courierIds));
 }
@@ -124,14 +121,16 @@ export const MockService = {
   async seed({ entity = MOCK_ENTITIES.USERS, qty } = {}) {
     const amount = parseQty(qty);
 
-    if (typeof entity !== 'string' || !SEEDERS[entity]) {
-      throw new AppError(
-        `entity debe ser uno de: ${Object.values(MOCK_ENTITIES).join(', ')}`,
-        HTTP_STATUS.BAD_REQUEST
-      );
-    }
+    if (typeof entity !== 'string' || !SEEDERS[entity]) throw new InvalidMockEntityError();
 
-    const { count, collection } = await SEEDERS[entity](amount);
-    return { insertados: count, coleccion: collection };
+    try {
+      const { count, collection } = await SEEDERS[entity](amount);
+      return { insertados: count, coleccion: collection };
+    } catch (error) {
+      // Los errores del dominio pasan tal cual; cualquier otra falla (por ejemplo, MongoDB)
+      // se avisa como un error controlado y el original queda como causa para registrarlo
+      if (error instanceof AppError) throw error;
+      throw new MockSeedFailedError(error);
+    }
   },
 };
