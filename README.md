@@ -15,7 +15,7 @@ API REST con Node.js, Express y MongoDB, en arquitectura de tres capas (**Contro
 ## 📋 Qué hace
 
 - **Productos y usuarios:** crear, listar y consultar. El estado del producto lo decide su stock y el email de un usuario no se puede repetir. Los usuarios tienen rol `ADMIN`, `USER` o `COURIER` (repartidor).
-- **Mocks:** genera usuarios, repartidores, pedidos y entregas falsos con `@faker-js/faker`, para ver o para guardar en MongoDB.
+- **Mocks:** genera usuarios, repartidores, pedidos y entregas falsos con `@faker-js/faker`, para ver o para guardar en MongoDB (solo fuera de producción).
 - **Configuración validada:** si falta una variable de entorno o tiene un valor inválido, la app no arranca y lo explica en una línea.
 - **Errores con un solo formato:** `{ "status": "error", "message": "..." }`, también para rutas inexistentes.
 
@@ -59,6 +59,8 @@ No se pudo iniciar la aplicación: Faltan variables de entorno: MONGODB_URI. Rev
 
 Todo está bajo `/api/mocks`. Con Thunder Client o cualquier cliente HTTP:
 
+> Con `NODE_ENV=production` estas rutas no se montan y responden `404`, para no escribir datos falsos en una base real.
+
 ### Ver datos falsos (no guardan nada)
 
 | Ruta | Devuelve |
@@ -94,7 +96,7 @@ Todo está bajo `/api/mocks`. Con Thunder Client o cualquier cliente HTTP:
 |---|---|---|
 | 1 | `POST /api/mocks/seed?entity=users&qty=10` | Usuarios de los tres roles |
 | 2 | `POST /api/mocks/seed?entity=couriers&qty=5` | Repartidores |
-| 3 | `POST /api/mocks/seed?entity=orders&qty=20` | Pedidos, cada uno de un usuario `USER` guardado |
+| 3 | `POST /api/mocks/seed?entity=orders&qty=20` | Pedidos `PENDING` o `CANCELLED`, cada uno de un usuario `USER` guardado |
 | 4 | `POST /api/mocks/seed?entity=deliveries&qty=10` | Entregas de pedidos que todavía no tienen una |
 
 Si falta algo, responde `409` y dice qué cargar primero. Si hay menos pedidos disponibles que `qty`, guarda solo esos y `insertados` muestra cuántos fueron.
@@ -103,6 +105,7 @@ Si falta algo, responde `409` y dice qué cargar primero. Si hay menos pedidos d
 
 - **Roles, estados y prioridades** salen de las constantes: `USER_ROLES`, `ORDER_STATUS` (`PENDING`, `IN_TRANSIT`, `DELIVERED`, `CANCELLED`), `ORDER_PRIORITY` (`LOW`, `NORMAL`, `HIGH`, `URGENT`) y `DELIVERY_STATUS` (`PENDING`, `ASSIGNED`, `IN_TRANSIT`, `DELIVERED`).
 - **Pedido ↔ usuario:** todo pedido pertenece a un usuario.
+- **Pedidos guardados:** quedan `PENDING` o `CANCELLED`, porque uno `IN_TRANSIT` o `DELIVERED` necesita su entrega. Esos estados solo salen en los GET, que no guardan nada.
 - **Entrega ↔ pedido:** una entrega por pedido, con el estado acorde al del pedido. Los pedidos cancelados no tienen entrega.
 - **Entrega ↔ repartidor:** una entrega `PENDING` no tiene repartidor; las demás llevan uno con rol `COURIER`.
 - Los emails terminan en `@test.com`, para reconocer los datos de prueba. Para borrarlos, eliminá los documentos desde Atlas.
@@ -121,7 +124,7 @@ src/
 ├── repositories/  product, user, order y delivery
 ├── models/        product, user, order y delivery
 ├── middlewares/   errorHandler.js, notFoundHandler.js
-├── utils/         appError.js, duplicateEmailError.js, constants.js
+├── utils/         appError.js, duplicateEmailError.js
 ├── app.js         configuración de Express
 └── server.js      conecta la base y levanta el servidor
 ```
