@@ -1,6 +1,6 @@
 import { isValidObjectId } from 'mongoose';
 import { UserModel } from '../models/user.model.js';
-import { DuplicateEmailError } from '../utils/duplicateEmailError.js';
+import { DuplicateEmailError } from '../errors/duplicateEmailError.js';
 
 // Campos que se devuelven en las consultas
 const DEFAULT_FIELDS = 'name email role createdAt';
