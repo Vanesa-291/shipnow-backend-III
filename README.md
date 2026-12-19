@@ -8,7 +8,7 @@
 
 API REST con Node.js, Express y MongoDB, en arquitectura de tres capas (**Controller → Service → Repository**).
 
-> **Pre-entrega Módulo 2: Mocking y carga de datos** · Programación Backend III: Testing y Escalabilidad · Comisión 102160
+> **Pre-entrega Módulo 3: Manejo profesional de errores** · Programación Backend III: Testing y Escalabilidad · Comisión 102160
 
 ---
 
@@ -17,7 +17,7 @@ API REST con Node.js, Express y MongoDB, en arquitectura de tres capas (**Contro
 - **Productos y usuarios:** crear, listar y consultar. El estado del producto lo decide su stock y el email de un usuario no se puede repetir. Los usuarios tienen rol `ADMIN`, `USER` o `COURIER` (repartidor).
 - **Mocks:** genera usuarios, repartidores, pedidos y entregas falsos con `@faker-js/faker`, para ver o para guardar en MongoDB (solo fuera de producción).
 - **Configuración validada:** si falta una variable de entorno o tiene un valor inválido, la app no arranca y lo explica en una línea.
-- **Errores con un solo formato:** `{ "status": "error", "message": "..." }`, también para rutas inexistentes.
+- **Errores con un solo formato:** `{ "status": "error", "code": "...", "message": "..." }`, también para rutas inexistentes y para los mocks. Ver [Manejo de errores](#️-manejo-de-errores).
 
 ---
 
@@ -112,6 +112,46 @@ Si falta algo, responde `409` y dice qué cargar primero. Si hay menos pedidos d
 
 ---
 
+## ⚠️ Manejo de errores
+
+Todos los errores salen con la misma estructura:
+
+```json
+{ "status": "error", "code": "NEGATIVE_QTY", "message": "qty no puede ser un número negativo" }
+```
+
+- `code` identifica el caso y no cambia; `message` lo explica en castellano.
+- Los **Services** detectan el problema y lanzan un error del dominio (`ProductNotFoundError`, `NegativeQuantityError`...). Los Controllers solo hacen `next(error)`.
+- El **único** lugar que responde un error es `errorHandler.js`: busca el código HTTP y el mensaje en el diccionario (`errors/errorDictionary.js`).
+- Un error inesperado responde `500` sin detalles internos; el original se registra solo en la consola del servidor.
+
+| HTTP | Códigos |
+|---|---|
+| 400 | `INVALID_JSON` · `PRODUCT_NAME_REQUIRED` · `INVALID_PRICE` · `INVALID_STOCK` · `USER_NAME_REQUIRED` · `INVALID_EMAIL` · `INVALID_ROLE` · `INVALID_ORDER_STATUS` · `INVALID_QTY` · `NEGATIVE_QTY` · `QTY_OUT_OF_RANGE` · `INVALID_MOCK_ENTITY` |
+| 404 | `ROUTE_NOT_FOUND` · `PRODUCT_NOT_FOUND` · `USER_NOT_FOUND` · `ORDER_NOT_FOUND` |
+| 409 | `EMAIL_ALREADY_EXISTS` · `MOCK_DATA_MISSING` · `MOCK_EMAIL_COLLISION` |
+| 413 | `PAYLOAD_TOO_LARGE` |
+| 500 | `MOCK_SEED_FAILED` (falló al guardar en MongoDB) · `INTERNAL_ERROR` |
+
+`ORDER_NOT_FOUND` e `INVALID_ORDER_STATUS` ya están definidos para cuando se expongan las rutas de pedidos; hoy ninguna ruta los dispara, por eso no figuran en las pruebas de abajo.
+
+### Cómo probar los casos inválidos
+
+| Pedido | Respuesta |
+|---|---|
+| `GET /api/mocks/users?qty=-5` | `400` · `NEGATIVE_QTY` |
+| `GET /api/mocks/users?qty=abc` | `400` · `INVALID_QTY` |
+| `GET /api/mocks/users?qty=0` o `qty=101` | `400` · `QTY_OUT_OF_RANGE` |
+| `POST /api/mocks/seed?entity=perros` | `400` · `INVALID_MOCK_ENTITY` |
+| `POST /api/mocks/seed?entity=deliveries` con la base vacía | `409` · `MOCK_DATA_MISSING` |
+| `POST /api/mocks/seed?entity=users` con MongoDB sin conexión | `500` · `MOCK_SEED_FAILED` |
+| `GET /api/products/abc` | `404` · `PRODUCT_NOT_FOUND` |
+| `POST /api/products` con body `{ "name": "" }` | `400` · `PRODUCT_NAME_REQUIRED` |
+| `POST /api/products` con un JSON mal escrito (`{"name":`) | `400` · `INVALID_JSON` |
+| `GET /api/cualquier-cosa` | `404` · `ROUTE_NOT_FOUND` |
+
+---
+
 ## 📁 Estructura
 
 ```
@@ -123,8 +163,8 @@ src/
 ├── services/      product.service.js, user.service.js, mock.service.js, mock.factory.js
 ├── repositories/  product, user, order y delivery
 ├── models/        product, user, order y delivery
+├── errors/        errorDictionary.js, appError.js, domainErrors.js, duplicateEmailError.js
 ├── middlewares/   errorHandler.js, notFoundHandler.js
-├── utils/         appError.js, duplicateEmailError.js
 ├── app.js         configuración de Express
 └── server.js      conecta la base y levanta el servidor
 ```
@@ -141,11 +181,11 @@ Route → Controller → Service → Repository → Model (Mongoose)
 |---|---|
 | **Route** | Conecta cada path con un método del Controller |
 | **Controller** | Recibe el pedido y responde. No conoce la base de datos |
-| **Service** | Reglas de negocio, validaciones y códigos HTTP de error. En mocks, además, inventa los datos (`mock.factory.js`) |
+| **Service** | Reglas de negocio y validaciones: ante un problema lanza un error del dominio. En mocks, además, inventa los datos (`mock.factory.js`) |
 | **Repository** | Único lugar que consulta y guarda en MongoDB. No conoce HTTP |
 | **Model** | Esquema de cada entidad |
 
-**¿Por qué separé Service y Repository?** Para que cada cambio toque un solo lugar: si cambia una regla, modifico el Service; si cambia cómo se guarda o se consulta, modifico el Repository. Por eso el Repository avisa un email repetido con un `DuplicateEmailError` y es el Service quien lo traduce a `409`: un código HTTP no es asunto de la capa de datos.
+**¿Por qué separé Service y Repository?** Para que cada cambio toque un solo lugar: si cambia una regla, modifico el Service; si cambia cómo se guarda o se consulta, modifico el Repository. Por eso el Repository avisa un email repetido con un `DuplicateEmailError` y es el Service quien lo traduce a `EmailAlreadyExistsError` (`409`): un código HTTP no es asunto de la capa de datos.
 
 ---
 
