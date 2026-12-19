@@ -1,19 +1,21 @@
 import { ProductRepository } from '../repositories/product.repository.js';
-import { PRODUCT_STATUS, HTTP_STATUS } from '../constants/index.js';
-import { AppError } from '../utils/appError.js';
+import { PRODUCT_STATUS } from '../constants/index.js';
+import {
+  ProductNameRequiredError,
+  InvalidPriceError,
+  InvalidStockError,
+  ProductNotFoundError,
+} from '../errors/domainErrors.js';
 
 function validateProduct({ name, price, stock }) {
   if (typeof name !== 'string' || !name.trim()) {
-    throw new AppError('El nombre es obligatorio', HTTP_STATUS.BAD_REQUEST);
+    throw new ProductNameRequiredError();
   }
   if (!Number.isFinite(price) || price < 0) {
-    throw new AppError('El precio debe ser un número mayor o igual a 0', HTTP_STATUS.BAD_REQUEST);
+    throw new InvalidPriceError();
   }
   if (!Number.isInteger(stock) || stock < 0) {
-    throw new AppError(
-      'El stock debe ser un número entero mayor o igual a 0',
-      HTTP_STATUS.BAD_REQUEST
-    );
+    throw new InvalidStockError();
   }
 }
 
@@ -26,7 +28,7 @@ export const ProductService = {
 
   async getProductById(id) {
     const product = await ProductRepository.getById(id);
-    if (!product) throw new AppError('Producto no encontrado', HTTP_STATUS.NOT_FOUND);
+    if (!product) throw new ProductNotFoundError();
     return product;
   },
 
