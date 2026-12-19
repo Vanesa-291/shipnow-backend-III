@@ -1,7 +1,7 @@
 {
   "name": "shipnow",
   "version": "1.0.0",
-  "description": "ShipNow - API de productos y usuarios con arquitectura en capas",
+  "description": "ShipNow - API de productos, usuarios, pedidos y entregas con arquitectura en capas y datos de prueba (mocks)",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
